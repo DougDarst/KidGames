@@ -70,6 +70,41 @@ test.describe('puzzle.html', () => {
     });
     expect(r).toEqual({ solved: true, almost: false });
   });
+
+  test('following hints always solves the puzzle by a shortest route', async ({ page }) => {
+    await page.goto(gameUrl('puzzle.html'));
+    const runs = await page.evaluate(() => Array.from({ length: 20 }, () => {
+      generateShuffle();
+      if (!distTable) distTable = buildDistTable();
+      const optimal = distTable.get(grid.join(''));
+      let steps = 0;
+      while (!isSolved() && steps < 40) {
+        const pos = hintMove();
+        [grid[blankIdx], grid[pos]] = [grid[pos], grid[blankIdx]];
+        blankIdx = pos; steps++;
+      }
+      return { solved: isSolved(), steps, optimal, after: hintMove() };
+    }));
+    for (const r of runs) {
+      expect(r.solved).toBe(true);
+      expect(r.steps).toBe(r.optimal);
+      expect(r.after).toBe(-1);
+    }
+  });
+
+  test('the hint button makes one tile next to the gap glow', async ({ page }) => {
+    await page.goto(gameUrl('puzzle.html'));
+    await page.locator('#hintBtn').click();
+    await expect(page.locator('.tile.hint')).toHaveCount(1);
+    const ok = await page.evaluate(() => {
+      const pos = [...puzzleGrid.children].findIndex(c => c.classList.contains('hint'));
+      return neighbors(blankIdx).includes(pos);
+    });
+    expect(ok).toBe(true);
+    await page.locator('.tile.hint').click({ force: true }); // it wiggles forever, so never "stable"
+    await expect(page.locator('#movesVal')).toHaveText('1');
+    await expect(page.locator('.tile.hint')).toHaveCount(0);
+  });
 });
 
 test.describe('addition.html', () => {

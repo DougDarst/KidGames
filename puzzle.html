@@ -106,6 +106,19 @@
             z-index:10;
         }
 
+        /* Hint: the tile to tap next glows gold and wiggles */
+        .tile.hint {
+            border-color:#ffd700;
+            box-shadow:0 0 0 3px #ffd700, 0 0 24px 6px rgba(255,215,0,0.75);
+            animation:hintWiggle 0.9s ease-in-out infinite;
+            z-index:5;
+        }
+        @keyframes hintWiggle {
+            0%,100% { transform:scale(1) rotate(0deg); }
+            25%     { transform:scale(1.06) rotate(-3deg); }
+            75%     { transform:scale(1.06) rotate(3deg); }
+        }
+
         .tile-empty {
             border-radius:10px; cursor:default;
             background:rgba(255,255,255,0.04);
@@ -119,6 +132,8 @@
             padding:10px 20px; font-size:0.95rem; font-weight:700; text-align:center;
             min-height:44px; display:flex; align-items:center; justify-content:center;
         }
+        .btn-row { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+        #hintBtn { padding:11px 32px; font-size:0.95rem; }
         .r-emoji { font-size:5rem; display:block; margin-bottom:8px; }
         .r-title { font-size:1.8rem; font-weight:900; color:#ffd700;
                    text-shadow:0 0 20px rgba(255,215,0,0.7); margin-bottom:6px; }
@@ -167,9 +182,12 @@
         <div class="puzzle-grid" id="puzzleGrid"></div>
     </div>
 
-    <div class="status-bar">Slide tiles to complete the 🦄!</div>
+    <div class="status-bar" id="status">Slide tiles to complete the 🦄!</div>
 
-    <button class="new-game-btn" onclick="newGame()">🔄 New Puzzle</button>
+    <div class="btn-row">
+        <button class="play-again-btn" id="hintBtn" onclick="showHint()">💡 Hint</button>
+        <button class="new-game-btn" onclick="newGame()">🔄 New Puzzle</button>
+    </div>
 </div>
 
 <script src="shared/kit.js?v=3"></script>
@@ -253,6 +271,56 @@ function makeTileInner(tileNum) {
     return inner;
 }
 
+/* ── Hints ──
+   distTable maps every solvable layout (as a string like "123456780") to the
+   fewest moves left to solve it. Built once, on the first hint, by a
+   breadth-first search backwards from the solved layout (181,440 layouts). */
+let distTable = null;
+
+function buildDistTable() {
+    const start = '123456780';
+    const dist  = new Map([[start, 0]]);
+    const queue = [start];
+    for (let qi = 0; qi < queue.length; qi++) {
+        const cur = queue[qi];
+        const b   = cur.indexOf('0');
+        const d   = dist.get(cur) + 1;
+        for (const n of neighbors(b)) {
+            const a = cur.split('');
+            [a[b], a[n]] = [a[n], a[b]];
+            const key = a.join('');
+            if (!dist.has(key)) { dist.set(key, d); queue.push(key); }
+        }
+    }
+    return dist;
+}
+
+/* The grid position of the tile to tap next on a shortest path to solved,
+   or -1 if already solved. */
+function hintMove() {
+    if (isSolved()) return -1;
+    if (!distTable) distTable = buildDistTable();
+    let best = -1, bestDist = Infinity;
+    for (const n of neighbors(blankIdx)) {
+        const a = [...grid];
+        [a[blankIdx], a[n]] = [a[n], a[blankIdx]];
+        const d = distTable.get(a.join(''));
+        if (d < bestDist) { bestDist = d; best = n; }
+    }
+    return best;
+}
+
+function showHint() {
+    if (locked) return;
+    const pos = hintMove();
+    if (pos < 0) return;
+    puzzleGrid.querySelectorAll('.tile.hint').forEach(t => t.classList.remove('hint'));
+    puzzleGrid.children[pos].classList.add('hint');
+    document.getElementById('status').textContent = 'Tap the glowing tile! ✨';
+    Kit.tone(880, 0.12);
+    setTimeout(() => Kit.tone(1320, 0.18), 110);
+}
+
 /* ── Render grid ── */
 function render() {
     puzzleGrid.innerHTML = '';
@@ -302,6 +370,7 @@ function onTap(pos) {
     const dx = emptyR.left - tileR.left;
     const dy = emptyR.top  - tileR.top;
 
+    tileEl.classList.remove('hint');
     tileEl.classList.add('sliding');
     tileEl.style.transform = `translate(${dx}px,${dy}px)`;
 
@@ -310,6 +379,7 @@ function onTap(pos) {
         blankIdx = pos;
         moves++;
         document.getElementById('movesVal').textContent = moves;
+        document.getElementById('status').textContent = 'Slide tiles to complete the 🦄!';
         render();
         locked = false;
         if (isSolved()) setTimeout(showWin, 250);
